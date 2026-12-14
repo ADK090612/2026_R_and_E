@@ -134,8 +134,12 @@
     function paint() {
         queued = false;
         const used = new Set();
-        for (const el of controls) {
-            const w = el.offsetWidth, h = el.offsetHeight, state = states.get(el);
+        // Read all geometry before touching the SVG filters or inline styles.
+        const dimensions = controls.map(el => [el,el.offsetWidth,el.offsetHeight]);
+        const start = performance.now();
+        let built = false;
+        for (const [el,w,h] of dimensions) {
+            const state = states.get(el);
             state.entry = null;
             if (!w || !h || reduced.matches) {
                 el.style.removeProperty('--lg-optics');
@@ -150,9 +154,13 @@
             if (supportsOptics) {
                 let entry = filters.get(key);
                 if (!entry) {
+                    // Keep the CSS glass until the next frame if generating
+                    // displacement maps has already used this frame's budget.
+                    if (built && performance.now()-start > 6) { schedule(); continue; }
                     const maps = normalImage(w,h,radius,true);
                     entry = makeFilter(key,w,h,maps.normal,Math.min(material.scale, radius*1.25),1.5,maps.rim);
                     entry.caustic = maps.caustic;
+                    built = true;
                 }
                 used.add(key);
                 state.entry = entry;
@@ -175,7 +183,6 @@
     for (const [id,el] of controls.entries()) {
         const state = {id,entry:null,over:false,down:false,power:0,target:0,frame:0};
         states.set(el,state);
-        sizes.observe(el);
         light(el,-.28,-.62);
         el.addEventListener('pointerenter',e => {state.over=e.pointerType!=='touch'; respond(el);});
         el.addEventListener('pointerdown',() => {state.down=true; respond(el);});
@@ -195,6 +202,8 @@
         });
     }
     reduced.addEventListener('change',schedule);
-    schedule();
+    // The initial ResizeObserver notification also draws the first frame.
+    // Wait for final label widths to avoid rebuilding the same lenses twice.
+    document.fonts.ready.then(() => controls.forEach(el => sizes.observe(el)));
 })();
 

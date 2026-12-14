@@ -5,7 +5,7 @@
   const nav = all('nav a');
   const sections = nav.map(link => $(link.hash));
   const header = $('header');
-  let updateQueued = false;
+  let updateQueued = false, currentSection = -1;
   function updateLocation() {
     updateQueued = false;
     const threshold = header.offsetHeight + Math.min(150, innerHeight * .21);
@@ -15,6 +15,8 @@
       if (section.getBoundingClientRect().top <= threshold) index = i;
     });
     if (bottom && scrollY > 0) index = sections.length - 1;
+    if (index === currentSection) return;
+    currentSection = index;
     nav.forEach((link,i) => {
       if (i === index) link.setAttribute('aria-current','location');
       else link.removeAttribute('aria-current');
@@ -159,11 +161,11 @@
     });
     showStep(distance.indexOf(Math.min(...distance)));
   }
-  let stagePending = false;
+  let stagePending = false, readingQueued = false;
   function requestStage() {
     if (!layout.matches || stagePending) return;
     stagePending = true;
-    requestAnimationFrame(syncStage);
+    requestReading();
   }
   addEventListener('scroll',requestStage,{passive:true});
   addEventListener('resize',requestStage);
@@ -184,9 +186,9 @@
     });
     if (!motion.matches || !('IntersectionObserver' in window)) return;
     const mobile = compact.matches;
-    const shared = '.part > h2,.part-title,.steps .thumb,.steps h3,.steps p,.conclusion > div > p,.conclusion details';
+    const shared = '.part > h2,.part-title,.steps .thumb,.steps h3,.conclusion details';
     const fragments = all(shared + (mobile
-      ? ',.byline,h1,.intro p,.metrics > div,.hero-media,.comparison tr,.folds details'
+      ? ',.byline,h1,.hero-media,.comparison tr,.folds details'
       : ',.stage,.comparison,.folds'));
     // A fast swipe can bring several items into view on the same frame.
     // Keep their reading order and limit how long the last one has to wait.
@@ -203,6 +205,7 @@
         target.classList.remove('awaiting');
       }
       scheduleCounts();
+      requestReading();
     }, {rootMargin:mobile ? '0px 0px -68px 0px' : '0px 0px -6% 0px'});
     // Re-arm only after an item has left the bottom of the screen completely.
     // Reading back up never hides visible content.
@@ -283,6 +286,7 @@
   function scheduleCounts() {
     for (const [target,count] of counts) {
       if (!count.visible || count.frame != null || target.closest('.awaiting,details[data-fold]')) continue;
+      if (target.closest('.metrics') && $('.intro p.waiting-ink,.intro p .ink')) continue;
       inView.unobserve(target);
       const section = target.closest('.hero, .comparison, #samples');
       let start;
@@ -291,7 +295,7 @@
         if (start == null) {
           const entering = section.getAnimations?.({subtree:true}).filter(a =>
             a.playState === 'running' && (a.animationName === 'enter' ||
-              a.effect?.target?.classList.contains('reveal')));
+              a.effect?.target?.matches('.reveal,.metrics')));
           if (entering?.length) {
             Promise.allSettled(entering.map(a => a.finished)).then(() => {
               if (counts.get(target) === count) count.frame = requestAnimationFrame(tick);
@@ -402,77 +406,178 @@
   // Reveal the existing text in reading order. Keeping the full lines in
   // the layout prevents the equations and the rest of the page from moving.
   const calculation = $('#calculation');
-  const columns = all('#calculation .math > div');
-  const note = $('#calculation .note');
-  let inkFrame, inkObserver;
-  const originalNodes = new Map();
-  function restoreText() {
-    for (const [wrapper,node] of originalNodes) wrapper.replaceWith(node);
-    originalNodes.clear();
-  }
-  function stopWriting() {
-    cancelAnimationFrame(inkFrame);
-    inkObserver?.disconnect();
-    restoreText();
-    for (const part of [...columns,note]) part.classList.remove('waiting-ink');
-  }
-  function writeColumn(index) {
-    const column = columns[index];
-    if (!column) return stopWriting();
-    // A phone may only have room for one step. Wait until it is in view.
-    inkObserver = new IntersectionObserver(([entry]) => {
-      if (entry.target !== column || !column.classList.contains('waiting-ink')) return;
-      if (!entry.isIntersecting && entry.boundingClientRect.bottom > 0) return;
-      inkObserver.disconnect();
-      column.classList.remove('waiting-ink');
-      if (!entry.isIntersecting) return writeColumn(index+1);
-      const glyphs = [];
-      const walker = document.createTreeWalker(column,NodeFilter.SHOW_TEXT);
-      const nodes = [];
-      while (walker.nextNode()) if (walker.currentNode.data.trim()) nodes.push(walker.currentNode);
-      let delay = 0;
-      for (const node of nodes) {
-        const wrapper = document.createElement('span');
-        originalNodes.set(wrapper,node);
-        const heading = node.parentElement.matches('h3');
-        if (node.previousSibling?.nodeName === 'BR') delay += 62;
-        for (const char of node.data) {
-          if (!char.trim()) { wrapper.append(char); delay += 5; continue; }
-          const letter = document.createElement('span');
-          letter.className = 'ink unwritten';
-          letter.textContent = char;
-          wrapper.append(letter);
-          glyphs.push({letter,delay});
-          delay += heading ? 32 : /[0-9]/.test(char) ? 13 : 17;
-        }
-        if (heading || node.data.endsWith('다.')) delay += 85;
-        node.replaceWith(wrapper);
-      }
-      let next = 0, cursor;
-      const start = performance.now();
-      function draw(now) {
-        const elapsed = now-start;
-        if (next < glyphs.length && glyphs[next].delay <= elapsed) {
-          cursor?.classList.remove('pen');
-          while (next < glyphs.length && glyphs[next].delay <= elapsed) {
-            cursor = glyphs[next++].letter;
-            cursor.classList.remove('unwritten');
+  let activeWriter;
+  function createWriter(container, blocks, tail = []) {
+    const parts = [...blocks,...tail];
+    let inkFrame, inkObserver;
+    const originalNodes = new Map();
+    function restoreText() {
+      for (const [wrapper,node] of originalNodes) wrapper.replaceWith(node);
+      originalNodes.clear();
+    }
+    function stopWriting() {
+      cancelAnimationFrame(inkFrame);
+      inkObserver?.disconnect();
+      inkObserver = null;
+      restoreText();
+      if (activeWriter === stopWriting) activeWriter = null;
+      for (const part of parts) part.classList.remove('waiting-ink');
+      requestReading();
+    }
+    function writeBlock(index) {
+      const block = blocks[index];
+      if (!block) return stopWriting();
+      // A phone may only have room for one step. Wait until it is in view.
+      inkObserver = new IntersectionObserver(([entry],observer) => {
+        if (observer !== inkObserver) return;
+        if (entry.target !== block || !block.classList.contains('waiting-ink')) return;
+        if (!entry.isIntersecting && entry.boundingClientRect.bottom > 0) return;
+        inkObserver.disconnect();
+        block.classList.remove('waiting-ink');
+        if (!entry.isIntersecting) return writeBlock(index+1);
+        const glyphs = [];
+        const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) if (walker.currentNode.data.trim()) nodes.push(walker.currentNode);
+        let delay = 0;
+        for (const node of nodes) {
+          const wrapper = document.createElement('span');
+          originalNodes.set(wrapper,node);
+          const heading = node.parentElement.matches('h3');
+          if (node.previousSibling?.nodeName === 'BR') delay += 62;
+          for (const char of node.data) {
+            if (!char.trim()) { wrapper.append(char); delay += 5; continue; }
+            const letter = document.createElement('span');
+            letter.className = 'ink unwritten';
+            letter.textContent = char;
+            wrapper.append(letter);
+            glyphs.push({letter,delay});
+            delay += heading ? 32 : /[0-9]/.test(char) ? 13 : 17;
           }
-          cursor.classList.add('pen');
+          if (heading || node.data.endsWith('다.')) delay += 85;
+          node.replaceWith(wrapper);
         }
-        if (elapsed < delay+110) inkFrame = requestAnimationFrame(draw);
-        else { restoreText(); writeColumn(index+1); }
-      }
-      inkFrame = requestAnimationFrame(draw);
-    });
-    inkObserver.observe(column);
+        let next = 0, cursor;
+        const start = performance.now();
+        function draw(now) {
+          const elapsed = now-start;
+          if (next < glyphs.length && glyphs[next].delay <= elapsed) {
+            cursor?.classList.remove('pen');
+            while (next < glyphs.length && glyphs[next].delay <= elapsed) {
+              cursor = glyphs[next++].letter;
+              cursor.classList.remove('unwritten');
+            }
+            cursor.classList.add('pen');
+          }
+          if (elapsed < delay+110) inkFrame = requestAnimationFrame(draw);
+          else { restoreText(); writeBlock(index+1); }
+        }
+        inkFrame = requestAnimationFrame(draw);
+      });
+      inkObserver.observe(block);
+    }
+
+    container.addEventListener('focusin',stopWriting);
+    container.addEventListener('pointerdown',stopWriting);
+    motion.addEventListener('change',stopWriting);
+    addEventListener('beforeprint',stopWriting);
+    return {
+      prepare() {
+        stopWriting();
+        if (!motion.matches || !('IntersectionObserver' in window)) return;
+        for (const part of parts) part.classList.add('waiting-ink');
+      },
+      start() {
+        if (!blocks[0].classList.contains('waiting-ink') || activeWriter === stopWriting) return;
+        activeWriter?.();
+        activeWriter = stopWriting;
+        writeBlock(0);
+      },
+      get active() { return activeWriter === stopWriting; },
+      get pending() { return blocks[0].classList.contains('waiting-ink'); },
+      finish:stopWriting
+    };
   }
-  const calcBody = calculation.querySelector('.inside');
-  calcBody.addEventListener('focusin',stopWriting);
-  calcBody.addEventListener('pointerdown',stopWriting);
-  calculation.addEventListener('toggle',() => { if (!calculation.open) stopWriting(); });
-  motion.addEventListener('change',stopWriting);
-  addEventListener('beforeprint',stopWriting);
+  const equations = createWriter(calculation.querySelector('.inside'),
+    all('#calculation .math > div'),[$('#calculation .note')]);
+  calculation.addEventListener('toggle',() => { if (!calculation.open) equations.finish(); });
+
+  // A single cursor follows the reader. The active photo and heading settle
+  // first, and a skipped step is completed without queuing its animation.
+  function passage(region, paragraph, step = -1) {
+    return {region,paragraph,step,writer:createWriter(paragraph,[paragraph])};
+  }
+  const hero = $('.hero');
+  const passages = [
+    passage(hero,$('.intro p')),
+    ...steps.map((li,i) => passage(li,li.querySelector('p'),i)),
+    ...all('.conclusion > div > p').map(p => passage($('.conclusion'),p))
+  ];
+  const watchedAnimations = new WeakSet();
+  let navigationTimer;
+  // Skip paragraphs that only flash past during smooth anchor navigation.
+  function waitForDestination() {
+    clearTimeout(navigationTimer);
+    navigationTimer = setTimeout(() => {
+      navigationTimer = null;
+      requestReading();
+    },120);
+  }
+  function requestReading() {
+    if (readingQueued) return;
+    readingQueued = true;
+    requestAnimationFrame(readVisiblePassage);
+  }
+  function readVisiblePassage() {
+    readingQueued = false;
+    // A paragraph can finish on the same frame as a scroll. Pick the current
+    // photo first, even when the previous writer had already queued this frame.
+    if (stagePending) syncStage();
+    scheduleCounts();
+    if (!motion.matches || !inView || document.hidden) return;
+    const top = header.offsetHeight;
+    if (equations.active) {
+      const rect = calculation.getBoundingClientRect();
+      if (rect.bottom <= top || rect.top >= innerHeight) equations.finish();
+    }
+    for (const {region,paragraph,step,writer} of passages) {
+      // Only play once per visit. Jumping past a section via a navigation
+      // link must not consume its first appearance.
+      if (!writer.pending && !writer.active) continue;
+      const rect = paragraph.getBoundingClientRect();
+      const pinned = layout.matches && step >= 0;
+      if (rect.top >= innerHeight || rect.bottom <= top || (pinned && step !== currentStep)) {
+        if (writer.active) writer.finish();
+        continue;
+      }
+      if (navigationTimer || activeWriter || !writer.pending || calculation.dataset.fold) continue;
+      if (Math.min(innerHeight,rect.bottom) - Math.max(top,rect.top) < Math.min(70,rect.height*.35)) continue;
+      const surfaces = pinned ? [region,stage] : [region];
+      if (surfaces.some(el => el.matches('.awaiting') || el.querySelector('h1.awaiting,h2.awaiting,h3.awaiting'))) continue;
+      // Wait for existing effects without continuously polling the layout.
+      const entering = surfaces.flatMap(el => el.getAnimations?.({subtree:true}) || [])
+        .filter(a => a.playState === 'running' && (a.animationName === 'enter' ||
+          a.effect?.target?.matches('.reveal,.steps li,.stage-photo img')));
+      if (!entering.length) writer.start();
+      for (const animation of entering) {
+        if (watchedAnimations.has(animation)) continue;
+        watchedAnimations.add(animation);
+        animation.finished.then(requestReading,requestReading);
+      }
+    }
+  }
+  passages.forEach(({writer}) => writer.prepare());
+  if (location.hash) waitForDestination();
+  all('a[href^="#"]').forEach(link => link.addEventListener('click',waitForDestination));
+  addEventListener('hashchange',waitForDestination);
+  addEventListener('scroll',() => {
+    if (navigationTimer) waitForDestination();
+    requestReading();
+  },{passive:true});
+  addEventListener('resize',requestReading);
+  addEventListener('pageshow',requestReading);
+  document.addEventListener('visibilitychange',requestReading);
+  document.fonts.ready.then(requestReading);
 
   // Keep the native summary controls. When reversed mid-animation, start
   // from the currently displayed height instead of snapping to either end.
@@ -487,7 +592,8 @@
       slide = fade = null;
       delete panel.dataset.fold;
       body.inert = false;
-      if (panel === calculation && panel.open && columns[0].classList.contains('waiting-ink')) writeColumn(0);
+      if (panel === calculation && panel.open) equations.start();
+      requestReading();
       queueUpdate();
       scheduleCounts();
     }
@@ -499,9 +605,8 @@
       const alpha = panel.open ? getComputedStyle(body).opacity : 0;
       slide?.cancel();
       fade?.cancel();
-      if (panel === calculation && opening && !panel.open && 'IntersectionObserver' in window) {
-        for (const part of [...columns,note]) part.classList.add('waiting-ink');
-      }
+      if (panel === calculation && opening && !panel.open) equations.prepare();
+      if (panel === calculation && opening && !equations.active) activeWriter?.();
       panel.dataset.fold = opening ? 'opening' : 'closing';
       panel.open = true;
       body.inert = !opening;

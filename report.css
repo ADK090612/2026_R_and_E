@@ -192,14 +192,14 @@ summary:focus-visible,.switches button:focus-visible{
 .formula{margin-top:18px;font-variant-numeric:tabular-nums;font-size:clamp(16px,1.35vw,21px);line-height:1.65;font-weight:540;letter-spacing:-.023em}
 .math .variables{margin-top:10px;font-size:15px;letter-spacing:0}
 @media screen and (prefers-reduced-motion:no-preference){
-  #calculation .waiting-ink{opacity:0;pointer-events:none}
+  .waiting-ink{opacity:0;pointer-events:none}
+  .intro .metrics{transition:opacity .22s ease}
+  .intro:has(> p.waiting-ink,> p .ink) .metrics{opacity:0;transition:none}
   #calculation .note{transition:opacity .26s ease}
-  .ink{position:relative;transition:color .08s linear}
+  .ink{transition:color .08s ease-out -.018s}
   .ink.unwritten{color:transparent}
-  .ink.pen::after{
-    content:"";position:absolute;pointer-events:none;background:var(--ink);width:1.5px;
-    border-radius:2px;height:1em;left:100%;top:50%;transform:translateY(-50%);opacity:.72
-  }
+  /* Paint the cursor without introducing a new box at every line break. */
+  .ink.pen{box-shadow:1.5px 0 var(--muted)}
 }
 .note,.source{font-size:14px}
 .note{margin-top:26px}
@@ -453,8 +453,7 @@ dialog::backdrop{background:rgb(10 12 16/.93);backdrop-filter:blur(18px);-webkit
 }
 @media screen and (prefers-reduced-motion:no-preference){
   .reveal{transition:opacity .72s var(--curve),translate .84s var(--curve)}
-  .steps h3.reveal,.finding.reveal{transition-delay:.055s}
-  .steps p.reveal,.finding+p.reveal{transition-delay:.135s}
+  .steps h3.reveal{transition-delay:.055s}
   .reveal.awaiting:not(:focus-within){opacity:0;translate:0 28px;transition:none}
 }
 @media screen and (max-width:849px) and (prefers-reduced-motion:no-preference){
