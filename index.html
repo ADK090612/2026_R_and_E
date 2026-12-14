@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>무인기 축소 모형의 항력계수 측정 | 대륜고등학교 2026 R&amp;E</title>
+  <meta name="description" content="간이 풍동과 로드셀로 무인기 1/8 모형과 두 정육면체의 항력을 측정한 과정과 결과. 대륜고등학교 2026 R&amp;E 공학 4조 안도경.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light dark">
+  <link id="site-icon" rel="icon" type="image/svg+xml" href="assets/adk-logo-light.svg">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const system = matchMedia('(prefers-color-scheme: dark)');
+      let preference;
+      try { preference = localStorage.getItem('adk-wind-appearance'); } catch {}
+      function apply() {
+        const dark = preference ? preference === 'dark' : system.matches;
+        root.dataset.theme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#101011' : '#ffffff';
+        document.getElementById('site-icon').href = dark ? 'assets/adk-logo.svg' : 'assets/adk-logo-light.svg';
+        const button = document.querySelector('.mode');
+        if (button) {
+          button.title = dark ? '라이트 모드로 전환' : '다크 모드로 전환';
+          button.setAttribute('aria-label', button.title);
+        }
+      }
+      apply();
+      system.addEventListener('change',apply);
+      addEventListener('DOMContentLoaded', () => {
+        apply();
+        document.querySelector('.mode').addEventListener('click', () => {
+          preference = root.dataset.theme === 'light' ? 'dark' : 'light';
+          try { localStorage.setItem('adk-wind-appearance',preference); } catch {}
+          apply();
+        });
+      });
+    })();
+  </script>
+  <link rel="stylesheet" href="report.css">
+  <script defer src="adk-liquid-glass-core.js"></script>
+  <script defer src="glass.js"></script>
+  <script defer src="report.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="sprite">
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.45 1.45m11.1 11.1L19 19M5 19l1.45-1.45m11.1-11.1L19 5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14.4A9.3 9.3 0 0 1 9.6 3 9.1 9.1 0 1 0 21 14.4Z"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M5.8 5H19v13.2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7.5-7.5L20 12l-7.5 7.5"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5.5 5.5 18.5 18.5m-13 0 13-13"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.7c0-1.4 1.4-2 2.5-1.3L20 10.7a1.5 1.5 0 0 1 0 2.6L8.5 20.6C7.4 21.3 6 20.7 6 19.3Z"/></symbol>
+</svg>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<header>
+  <div class="wrap mast">
+    <a href="#overview" class="brand" aria-label="ADK 2026 R&amp;E 처음으로">
+      <img src="assets/adk-logo-light.svg" width="568" height="226" class="logo logo-ink" alt="ADK"><img src="assets/adk-logo.svg" width="568" height="226" class="logo logo-paper" alt="ADK"><span>2026 R&amp;E</span>
+    </a>
+    <nav aria-label="연구 목차">
+      <a href="#overview" aria-current="location">연구 개요</a>
+      <a href="#process">실험 과정</a>
+      <a href="#results">측정 결과</a>
+      <a href="#conclusion">결론</a>
+    </nav>
+    <div class="actions">
+    <button class="mode" aria-label="테마 전환"><svg class="sun" aria-hidden="true"><use href="#sun"/></svg><svg class="moon" aria-hidden="true"><use href="#moon"/></svg></button>
+    <a class="poster" href="assets/poster.pdf" target="_blank" rel="noopener" aria-label="연구 포스터 PDF 열기, 새 창">
+      연구 포스터<svg aria-hidden="true"><use href="#external"/></svg>
+    </a>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <section id="overview" class="hero" aria-labelledby="title">
+    <div class="intro">
+      <div class="byline"><span>대륜고등학교</span><span>공학 4조</span><span>안도경</span></div>
+      <h1 id="title">무인기 축소 모형의<br>항력계수 측정</h1>
+      <p>직접 만든 간이 풍동에서 무인기 1/8 모형과 두 정육면체가 받는 항력을 로드셀로 측정했다.</p>
+      <dl class="metrics" aria-label="무인기 축소 모형의 실험 결과">
+        <div><dt>풍속</dt><dd>1.4 <small>m/s</small></dd></div>
+        <div><dt>추정 항력</dt><dd>3.21 <small>mN</small></dd></div>
+        <div><dt>항력계수 <i>C<sub>d</sub></i></dt><dd>2.76</dd></div>
+      </dl>
+    </div>
+    <figure class="hero-media" aria-label="실험 사진" aria-roledescription="슬라이드">
+      <button class="photo-open" aria-label="현재 사진 확대">
+        <img id="main-image" width="2048" height="1536" fetchpriority="high" src="assets/model.webp" alt="풍동 안에서 로드셀에 고정한 무인기 축소 모형">
+      </button>
+      <button class="glass expand" aria-label="사진 크게 보기"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+      <div class="media-tools">
+        <button class="glass play" aria-label="실험 영상 재생, 10초">
+          <svg aria-hidden="true"><use href="#play"/></svg>실험 영상 <span>0:10</span>
+        </button>
+        <div class="glass pager">
+          <button data-step="-1" aria-label="이전 사진"><svg aria-hidden="true"><use href="#back"/></svg></button>
+          <span class="count" aria-hidden="true"><b>01</b><em>/</em>09</span>
+          <button data-step="1" aria-label="다음 사진"><svg aria-hidden="true"><use href="#next"/></svg></button>
+        </div>
+      </div>
+      <figcaption class="sr" aria-live="polite" aria-atomic="true">1 / 9. 풍동 안에 고정한 무인기 축소 모형</figcaption>
+    </figure>
+  </section>
+
+  <section id="process" class="part" aria-labelledby="process-title">
+    <h2 id="process-title">실험 과정</h2>
+    <div class="sequence">
+    <figure class="stage">
+      <button class="stage-photo" aria-label="현재 실험 단계의 사진 확대"></button>
+      <button class="glass stage-zoom" aria-label="실험 사진 크게 보기"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+      <div class="ticks" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    </figure>
+    <ol class="steps">
+      <li>
+        <button class="thumb" data-image="1" aria-label="간이 풍동 사진 확대">
+          <img src="assets/tunnel.webp" alt="우드락 통로 위에 아두이노를 설치한 풍동" style="--y:52%">
+        </button>
+        <h3><span>01</span>간이 풍동 제작</h3>
+        <p>우드락 통로 한쪽 끝에 공업용 환풍팬을 달았다. 모형을 놓을 위치에서 풍속 1.4 m/s를 확인했다.</p>
+      </li>
+      <li>
+        <button class="thumb" data-image="3" aria-label="무인기 날개 제작 사진 확대">
+          <img src="assets/wing.webp" alt="우드락을 잘라 만든 무인기 날개" style="--y:45%">
+        </button>
+        <h3><span>02</span>모형 제작</h3>
+        <p>무인기를 실제 길이의 1/8로 축소했다. 비교용으로 한 변이 2 cm인 정육면체와 3 cm인 정육면체를 만들었다.</p>
+      </li>
+      <li>
+        <button class="thumb" data-image="6" aria-label="로드셀과 증폭기 사진 확대">
+          <img src="assets/sensor.webp" alt="전선으로 연결한 휨형 로드셀과 HX711 증폭기" style="--y:53%">
+        </button>
+        <h3><span>03</span>로드셀 보정</h3>
+        <p>로드셀을 HX711 증폭기와 Arduino UNO Q에 연결했다. 0 g과 100 g에서 각각 5회 측정한 결과, 1 g당 출력은 309.108만큼 변했다.</p>
+      </li>
+      <li>
+        <button class="thumb" data-image="8" aria-label="무인기 고정 상태 사진 확대">
+          <img src="assets/mount.webp" alt="풍동 중앙에 고정한 모형과 뒤쪽의 환풍팬" style="--y:35%">
+        </button>
+        <h3><span>04</span>팬 작동 전후 측정</h3>
+        <p>각 모형의 위치와 방향을 고정했다. 팬을 끄고 5회, 켜고 5회 측정한 뒤 두 상태의 평균 출력 차이를 항력으로 환산했다.</p>
+      </li>
+    </ol>
+    </div>
+  </section>
+
+  <section id="results" class="part" aria-labelledby="result-title">
+    <div class="part-title">
+      <h2 id="result-title">측정 결과</h2>
+      <button class="download" id="export"><svg aria-hidden="true"><use href="#download"/></svg>측정값 CSV</button>
+    </div>
+    <table class="comparison">
+      <caption class="sr">풍속 1.4 m/s에서 모형별 측정 결과. 항력계수 막대는 0부터 같은 척도로 표시했다.</caption>
+      <thead><tr>
+        <th scope="col">모형</th>
+        <th scope="col"><span class="wide">정면 </span>투영 면적 <span>(mm²)</span></th>
+        <th scope="col">평균<span class="break"> </span>출력 차이</th>
+        <th scope="col">추정 항력 <span>(mN)</span></th>
+        <th scope="col">항력계수 <i>C<sub>d</sub></i></th>
+      </tr></thead>
+      <tbody>
+        <tr class="uav"><th scope="row">무인기 1/8 모형</th><td>995.62</td><td>101.4</td><td>3.21</td><td><div class="bar" style="--amount:19.29%">2.76</div></td></tr>
+        <tr><th scope="row">3 cm 정육면체</th><td>900</td><td>133.4</td><td>4.23</td><td><div class="bar" style="--amount:28.07%">4.01</div></td></tr>
+        <tr><th scope="row">2 cm 정육면체</th><td>400</td><td>211.2</td><td>6.70</td><td><div class="bar" style="--amount:100%">14.29</div></td></tr>
+      </tbody>
+    </table>
+    <div class="folds">
+      <details id="samples">
+        <summary>회차별 측정값</summary>
+        <div class="inside">
+          <div class="switches" role="group" aria-label="측정값을 확인할 모형">
+            <button aria-pressed="true" data-model="0">무인기 모형</button>
+            <button aria-pressed="false" data-model="1">3 cm 정육면체</button>
+            <button aria-pressed="false" data-model="2">2 cm 정육면체</button>
+          </div>
+          <div class="measurements">
+            <table class="raw">
+              <caption class="sr">무인기 모형의 로드셀 출력</caption>
+              <thead><tr><th scope="col">회차</th><th scope="col">팬 끔</th><th scope="col">팬 켬</th><th scope="col">출력 차이</th></tr></thead>
+              <tbody id="raw-rows"></tbody>
+              <tfoot id="raw-average"></tfoot>
+            </table>
+            <figure class="plot">
+              <figcaption>회차별 출력 차이 <span>평균 <b id="mean"></b></span></figcaption>
+              <svg id="plot" viewBox="0 0 420 210" role="img" aria-label="팬 작동 전후의 회차별 출력 차이"></svg>
+            </figure>
+          </div>
+        </div>
+      </details>
+      <details id="calculation">
+        <summary>항력계수 계산 과정</summary>
+        <div class="inside">
+          <div class="math">
+            <div>
+              <h3>로드셀 보정</h3>
+              <p>0 g과 100 g에서 측정한 평균 출력 차이를 기준 질량으로 나눴다.</p>
+              <div class="formula">(456,014.6 − 425,103.8) ÷ 100<br>= <strong>309.108</strong> / g</div>
+            </div>
+            <div>
+              <h3>무인기 모형의 항력</h3>
+              <p>팬을 켰을 때의 평균에서 무풍 평균을 빼고, 등가 질량을 힘으로 환산했다.</p>
+              <div class="formula">410,433.6 − 410,332.2 = 101.4<br>101.4 ÷ 309.108 ≈ 0.328 g<br>0.000328 kg × 9.8 m/s² ≈ <strong>3.21 mN</strong></div>
+            </div>
+            <div>
+              <h3>항력계수</h3>
+              <p>항력 <i>D</i>, 공기 밀도 <i>ρ</i>, 풍속 <i>V</i>, 정면 투영 면적 <i>A</i>를 항력식에 대입했다.</p>
+              <div class="formula"><i>C<sub>d</sub></i> = 2<i>D</i> / (<i>ρV</i>²<i>A</i>) ≈ <strong>2.76</strong></div>
+              <p class="variables">ρ = 1.195 kg/m³ &nbsp; V = 1.4 m/s<br>A = 995.62 × 10⁻⁶ m²</p>
+            </div>
+          </div>
+          <p class="note">엑셀 원본과 같이 중력가속도 9.8 m/s²를 적용하고 중간값은 반올림하지 않았다.
+            <a href="https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/" target="_blank" rel="noopener noreferrer">NASA 항력 방정식<svg aria-hidden="true"><use href="#external"/></svg></a>
+          </p>
+        </div>
+      </details>
+    </div>
+  </section>
+  <section id="conclusion" class="part conclusion" aria-labelledby="conclusion-title">
+    <h2 id="conclusion-title">결론</h2>
+    <div>
+      <p class="finding">풍속 1.4 m/s에서 무인기 모형의 추정 항력은 <strong>3.21 mN</strong>으로 세 모형 중 가장 작았다. 정면 투영 면적을 기준으로 계산한 항력계수는 <strong>2.76</strong>이었다.</p>
+      <p>2 cm 정육면체는 3 cm 정육면체보다 정면 면적이 작았지만 추정 항력은 약 1.58배 컸다. 지지대가 받는 힘과 팬의 진동이 측정값에 섞였을 수 있다. 다음 실험에서는 지지대만 설치해 측정한 값을 빼고, 1 g 미만의 작은 하중으로도 센서를 보정할 필요가 있다.</p>
+      <details>
+        <summary>정육면체 기준 보정값 0.72의 의미</summary>
+        <div class="inside">
+          <p>출력 차이의 표준편차가 더 작은 3 cm 정육면체를 기준으로 삼았다. 5회 측정한 표본 표준편차는 3 cm에서 20.0, 2 cm에서 94.7이었다.</p>
+          <p>세 모형에 같은 비율의 오차가 있다고 가정하면 무인기 모형의 항력계수는 2.76 × (1.05 ÷ 4.01) ≈ <strong>0.72</strong>가 된다. 같은 보정을 한 2 cm 정육면체의 값은 약 3.74로, 문헌값 1.05와 차이가 컸다.</p>
+          <p>정육면체 문헌값의 적용 조건(레이놀즈수 10,000 초과)도 이번 실험과 다르다. 따라서 0.72는 보정 가정에 따른 추정치이며, 실제 크기 무인기의 항력계수로 일반화할 수 없다.</p>
+          <a class="source" href="https://peer.asee.org/online-wind-tunnel-laboratory.pdf#page=16" target="_blank" rel="noopener noreferrer">Aziz 외 (2008), Online Wind Tunnel Laboratory, 표 4<svg aria-hidden="true"><use href="#external"/></svg></a>
+        </div>
+      </details>
+    </div>
+  </section>
+</main>
+<footer>
+ <div class="wrap end">
+  <div class="signature"><img src="assets/adk-logo-light.svg" width="568" height="226" class="logo logo-ink" alt="ADK"><img src="assets/adk-logo.svg" width="568" height="226" class="logo logo-paper" alt="ADK"><span>대륜고등학교 2026 R&amp;E<br>공학 4조 안도경</span></div>
+  <a href="#overview">맨 위로<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+ </div>
+</footer>
+
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="viewer-stage">
+    <div class="screen">
+      <img id="detail-image" alt="">
+      <video controls playsinline muted preload="none" poster="assets/model.webp" hidden aria-label="풍동 안에 설치한 무인기 축소 모형의 실험 영상" src="assets/tunnel.mp4"></video>
+    </div>
+    <button class="glass dismiss" aria-label="닫기" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+    <div class="viewer-foot">
+      <p id="viewer-title" aria-live="polite"></p>
+      <div class="glass pager">
+        <button data-step="-1" aria-label="이전 사진"><svg aria-hidden="true"><use href="#back"/></svg></button>
+        <span class="count" aria-hidden="true"><b>01</b><em>/</em>09</span>
+        <button data-step="1" aria-label="다음 사진"><svg aria-hidden="true"><use href="#next"/></svg></button>
+      </div>
+    </div>
+  </div>
+</dialog>
+</body>
+</html>
