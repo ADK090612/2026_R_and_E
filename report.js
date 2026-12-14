@@ -169,6 +169,7 @@
   addEventListener('resize',requestStage);
   addEventListener('pageshow',requestStage);
   const compact = matchMedia('(max-width: 849px)');
+  const counts = new Map();
   let reveals, resetBelow;
   function layoutStory() {
     reveals?.disconnect();
@@ -201,13 +202,17 @@
         } else reveals.unobserve(target);
         target.classList.remove('awaiting');
       }
+      scheduleCounts();
     }, {rootMargin:mobile ? '0px 0px -68px 0px' : '0px 0px -6% 0px'});
     // Re-arm only after an item has left the bottom of the screen completely.
     // Reading back up never hides visible content.
     if (mobile) {
       resetBelow = new IntersectionObserver(entries => {
         for (const {target,isIntersecting,boundingClientRect} of entries) {
-          if (!isIntersecting && boundingClientRect.top >= innerHeight) target.classList.add('awaiting');
+          if (isIntersecting || boundingClientRect.top < innerHeight) continue;
+          // A quick return scroll can re-trigger the entrance while counting.
+          if (counts.get(target)?.frame != null) finishCount(target);
+          target.classList.add('awaiting');
         }
       });
     }
@@ -237,10 +242,113 @@
   ];
   const mean = values => values.reduce((a,b)=>a+b,0)/values.length;
   const gap = model => model.on.map((reading,i) => reading - model.off[i]);
-  const integer = new Intl.NumberFormat('ko-KR');
+  const integer = new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
   const decimal = new Intl.NumberFormat('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1});
+
+  // Keep the original text in the layout and accessibility tree. Only the
+  // temporary, non-selectable digits change during the animation.
+  function counter(element) {
+    const text = element.textContent.trim();
+    const end = Number(text.replaceAll(',',''));
+    const places = text.split('.')[1]?.length || 0;
+    const box = document.createElement('span');
+    const original = document.createElement('span');
+    const digits = document.createElement('span');
+    box.className = 'counter';
+    original.textContent = text;
+    digits.setAttribute('aria-hidden','true');
+    box.append(original,digits);
+    element.replaceChildren(box);
+    return progress => {
+      if (progress === 1) {
+        element.textContent = text;
+        return;
+      }
+      const value = end * progress;
+      const next = text.includes(',') ? (places ? decimal : integer).format(value) : value.toFixed(places);
+      if (digits.dataset.value !== next) digits.dataset.value = next;
+    };
+  }
+
+  const inView = 'IntersectionObserver' in window && new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const count = counts.get(entry.target);
+      if (count) count.visible = entry.isIntersecting && entry.intersectionRatio >= .12;
+    }
+    scheduleCounts();
+  }, {threshold:.12});
+
+  // Use the actual end of each reveal, including its stagger, instead of
+  // guessing a delay. Concurrent counters use the same animation-frame clock.
+  function scheduleCounts() {
+    for (const [target,count] of counts) {
+      if (!count.visible || count.frame != null || target.closest('.awaiting,details[data-fold]')) continue;
+      inView.unobserve(target);
+      const section = target.closest('.hero, .comparison, #samples');
+      let start;
+      function tick(now) {
+        if (counts.get(target) !== count) return;
+        if (start == null) {
+          const entering = section.getAnimations?.({subtree:true}).filter(a =>
+            a.playState === 'running' && (a.animationName === 'enter' ||
+              a.effect?.target?.classList.contains('reveal')));
+          if (entering?.length) {
+            Promise.allSettled(entering.map(a => a.finished)).then(() => {
+              if (counts.get(target) === count) count.frame = requestAnimationFrame(tick);
+            });
+            return;
+          }
+          start = now + count.delay;
+        }
+        const t = Math.max(0,(now-start)/count.duration);
+        if (t >= 1) return finishCount(target);
+        // Cubic ease-out: the rate is 3(1-t)², reaching zero at the final value.
+        if (t > 0) count.draw(1 - (1-t)**3);
+        count.frame = requestAnimationFrame(tick);
+      }
+      count.frame = requestAnimationFrame(tick);
+    }
+  }
+  function finishCount(target) {
+    const count = counts.get(target);
+    if (!count) return;
+    inView.unobserve(target);
+    cancelAnimationFrame(count.frame);
+    count.draw(1);
+    counts.delete(target);
+  }
+  function startCount(target, draw, duration, delay = 0) {
+    if (!motion.matches || !inView) return draw(1);
+    draw(0);
+    counts.set(target,{draw,duration,delay});
+    inView.observe(target);
+  }
+  function finishAllCounts() {
+    for (const target of counts.keys()) finishCount(target);
+  }
+  motion.addEventListener('change',finishAllCounts);
+  addEventListener('beforeprint',finishAllCounts);
+
+  all('.metrics > div').forEach((item,i) => {
+    startCount(item,counter(item.querySelector('dd > span')),1650,i*145);
+  });
+  all('.comparison tbody tr').forEach((row,i) => {
+    const bar = row.querySelector('.bar');
+    const numbers = [...row.cells].slice(1).map(cell => counter(cell.querySelector('.bar') || cell));
+    startCount(row, progress => {
+      numbers.forEach(draw => draw(progress));
+      if (progress === 1) bar.style.removeProperty('--progress');
+      else bar.style.setProperty('--progress',progress);
+    },1550,i*105);
+  });
+
   const selectors = all('[data-model]');
+  const samples = $('#samples'), raw = $('.raw'), plot = $('.plot');
+  let selected = 0;
   function showModel(index) {
+    finishCount(raw);
+    finishCount(plot);
+    selected = index;
     const model = models[index], delta = gap(model);
     selectors.forEach((button,i) => button.setAttribute('aria-pressed',String(i === index)));
     $('.raw caption').textContent = model.title+'의 로드셀 출력';
@@ -249,22 +357,93 @@
     $('#raw-average').innerHTML = '<tr><th scope="row">평균</th>'+[model.off,model.on,delta].map(values =>
       '<td>'+decimal.format(mean(values))+'</td>').join('')+'</tr>';
     $('#mean').textContent = decimal.format(mean(delta));
-    // A shared 0–350 scale keeps the scatter comparable when changing models.
+    // Keep the same scale for all three models.
     const x=i=>70+i*78, y=v=>181-v*0.46;
     const grid=[0,100,200,300].map(tick =>
       '<path d="M39 '+y(tick)+'H411" stroke="var(--thin)"/><text x="29" y="'+(y(tick)+4)+'" text-anchor="end">'+tick+'</text>');
     const bars=delta.map((value,i) =>
       '<rect x="'+(x(i)-14)+'" y="'+y(value)+'" width="28" height="'+(181-y(value))+'" rx="3" fill="var(--plot)"/>');
     const labels=delta.map((value,i) =>
-      '<text x="'+x(i)+'" y="'+(y(value)-8)+'" text-anchor="middle" font-weight="620" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">'+value+'</text>'+
+      '<text class="value" x="'+x(i)+'" y="'+(y(value)-8)+'" text-anchor="middle" font-weight="620" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">'+value+'</text>'+
       '<text x="'+x(i)+'" y="204" text-anchor="middle">'+(i+1)+'회</text>');
     $('#plot').innerHTML = grid.join('') + bars.join('')+
-      '<path d="M39 '+y(mean(delta))+'H411" stroke="var(--ink)" stroke-width="1.8" stroke-dasharray="5 4"/>'+
+      '<path class="average" d="M39 '+y(mean(delta))+'H411" stroke="var(--ink)" stroke-width="1.8" stroke-dasharray="5 4"/>'+
       labels.join('');
     $('#plot').setAttribute('aria-label',model.title+' 회차별 출력 차이 '+delta.join(', ')+'. 평균 '+mean(delta));
+    if (!samples.open) return;
+
+    // On phones the plot sits below the table. Start each when it is visible.
+    const cells = all('.raw td').map(counter);
+    startCount(raw, progress => cells.forEach(draw => draw(progress)),1600);
+    const rects = all('#plot rect'), values = all('#plot .value');
+    const line = $('#plot .average'), average = mean(delta), drawMean = counter($('#mean'));
+    startCount(plot, progress => {
+      drawMean(progress);
+      line.setAttribute('d','M39 '+y(average*progress)+'H411');
+      delta.forEach((value,i) => {
+        const current = value*progress, top = y(current);
+        rects[i].setAttribute('y',top);
+        rects[i].setAttribute('height',y(0)-top);
+        values[i].setAttribute('y',top-8);
+        values[i].textContent = Math.round(current);
+      });
+    },1600);
   }
   selectors.forEach((b,i)=>b.addEventListener('click',()=>showModel(i)));
+  samples.addEventListener('toggle',() => {
+    if (samples.open) showModel(selected);
+    else {
+      finishCount(raw);
+      finishCount(plot);
+    }
+  });
   showModel(0);
+
+  // Keep the native summary controls. When reversed mid-animation, start
+  // from the currently displayed height instead of snapping to either end.
+  all('details').forEach(panel => {
+    const summary = panel.querySelector('summary'), body = panel.querySelector('.inside');
+    let slide, fade;
+    function settle() {
+      if (!slide) return;
+      panel.open = panel.dataset.fold === 'opening';
+      slide.cancel();
+      fade.cancel();
+      slide = fade = null;
+      delete panel.dataset.fold;
+      body.inert = false;
+      queueUpdate();
+      scheduleCounts();
+    }
+    summary.addEventListener('click',event => {
+      if (!motion.matches || !panel.animate || event.defaultPrevented) return;
+      event.preventDefault();
+      const opening = !panel.open || panel.dataset.fold === 'closing';
+      const from = panel.getBoundingClientRect().height;
+      const alpha = panel.open ? getComputedStyle(body).opacity : 0;
+      slide?.cancel();
+      fade?.cancel();
+      panel.dataset.fold = opening ? 'opening' : 'closing';
+      panel.open = true;
+      body.inert = !opening;
+      if (panel === samples && !opening) {
+        finishCount(raw);
+        finishCount(plot);
+      }
+      const full = panel.getBoundingClientRect().height;
+      const height = body.getBoundingClientRect().height;
+      const to = opening ? full : full-height;
+      const fraction = Math.min(1,Math.abs(to-from)/Math.max(height,1));
+      const duration = Math.max(110,(opening ? 490 : 350)*Math.sqrt(fraction));
+      const options = {duration, easing:'cubic-bezier(.25,.78,.3,1)', fill:'both'};
+      slide = panel.animate([{height:from+'px'},{height:to+'px'}],options);
+      fade = body.animate([{opacity:alpha},{opacity:opening ? 1 : 0}],options);
+      slide.onfinish = e => { if (e.target === slide) settle(); };
+    });
+    motion.addEventListener('change',settle);
+    addEventListener('beforeprint',settle);
+  });
+
   $('#export').addEventListener('click', () => {
     const rows = [['측정 대상','기준 하중(g)','정면 투영 면적(mm²)','회차','풍속(m/s)','로드셀 출력']];
     calibration.forEach(([grams,values]) => values.forEach((v,i) => rows.push(['로드셀 보정',grams,'',i+1,'',v])));
@@ -282,13 +461,4 @@
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   });
-  if ('IntersectionObserver' in window) {
-    const once = new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        entry.target.classList.add('seen');
-        once.unobserve(entry.target);
-      }
-    }, {threshold:.22});
-    once.observe($('.comparison'));
-  }
 })();

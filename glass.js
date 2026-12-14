@@ -91,7 +91,7 @@
         canvas.width=canvas.height=0;mapsBuilt++;const result={normal,caustic,rim};opticalImages.set(key,result);if(opticalImages.size>16)opticalImages.delete(opticalImages.keys().next().value);return result;
     }
 
-    const controls = [...document.querySelectorAll('.glass, .mode, .download, .switches button, .thumb')];
+    const controls = [...document.querySelectorAll('.glass, .mode, .download, .switches button')];
     const emit = (el, name, value) => el.style.setProperty('--lg-' + name, value);
     const states = new WeakMap();
     // Share shape textures, never the animated optical index. Only the button's
@@ -144,7 +144,7 @@
             }
             const material = core.clearMaterial(prefs, 'pill');
             emit(el, 'cover', material.cover.toFixed(3));
-            const radius = el.matches('.thumb') ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : Math.min(w,h)/2;
+            const radius = Math.min(w,h)/2;
             const key = 'bezel:'+state.id+':'+w+':'+h+':'+radius;
             let optics = 'blur(12px) saturate(1.25)';
             if (supportsOptics) {
