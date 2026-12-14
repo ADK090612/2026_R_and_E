@@ -168,32 +168,60 @@
   addEventListener('scroll',requestStage,{passive:true});
   addEventListener('resize',requestStage);
   addEventListener('pageshow',requestStage);
-  let reveals;
+  const compact = matchMedia('(max-width: 849px)');
+  let reveals, resetBelow;
   function layoutStory() {
     reveals?.disconnect();
+    resetBelow?.disconnect();
     const sequence = $('.sequence');
     sequence.classList.toggle('pinned',layout.matches);
     showStep(0);
     requestStage();
-    all('.awaiting').forEach(el => el.classList.remove('awaiting'));
+    all('.reveal').forEach(el => {
+      el.classList.remove('reveal','awaiting');
+      el.style.removeProperty('--wait');
+    });
     if (!motion.matches || !('IntersectionObserver' in window)) return;
-    const fragments = all('.part > h2,.part-title,.stage,.steps h3,.steps p,.steps .thumb,.comparison,.folds,.conclusion .finding,.finding + p,.conclusion details');
+    const mobile = compact.matches;
+    const shared = '.part > h2,.part-title,.steps .thumb,.steps h3,.steps p,.conclusion > div > p,.conclusion details';
+    const fragments = all(shared + (mobile
+      ? ',.byline,h1,.intro p,.metrics > div,.hero-media,.comparison tr,.folds details'
+      : ',.stage,.comparison,.folds'));
+    // A fast swipe can bring several items into view on the same frame.
+    // Keep their reading order and limit how long the last one has to wait.
+    let nextStart = 0;
     reveals = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.remove('awaiting');
-        reveals.unobserve(entry.target);
+      const now = performance.now();
+      for (const {isIntersecting,target} of entries) {
+        if (!isIntersecting || !target.classList.contains('awaiting')) continue;
+        if (mobile) {
+          const delay = Math.min(420,Math.max(0,nextStart-now));
+          target.style.setProperty('--wait',delay+'ms');
+          nextStart = now + delay + 95;
+        } else reveals.unobserve(target);
+        target.classList.remove('awaiting');
       }
-    }, {rootMargin:'0px 0px -6% 0px',threshold:0});
+    }, {rootMargin:mobile ? '0px 0px -68px 0px' : '0px 0px -6% 0px'});
+    // Re-arm only after an item has left the bottom of the screen completely.
+    // Reading back up never hides visible content.
+    if (mobile) {
+      resetBelow = new IntersectionObserver(entries => {
+        for (const {target,isIntersecting,boundingClientRect} of entries) {
+          if (!isIntersecting && boundingClientRect.top >= innerHeight) target.classList.add('awaiting');
+        }
+      });
+    }
     for (const el of fragments) {
-      const rect=el.getBoundingClientRect();
-      if (!rect.height || rect.top < innerHeight*.90 || el.classList.contains('reveal')) continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect.height || (mobile ? rect.bottom < 0 : rect.top < innerHeight*.9)) continue;
       el.classList.add('reveal','awaiting');
       reveals.observe(el);
+      if (mobile) resetBelow.observe(el);
     }
   }
   layoutStory();
   layout.addEventListener('change',layoutStory);
+  compact.addEventListener('change',layoutStory);
   motion.addEventListener('change',layoutStory);
   document.fonts.ready.then(requestStage);
 
