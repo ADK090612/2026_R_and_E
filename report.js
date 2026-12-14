@@ -399,6 +399,81 @@
   });
   showModel(0);
 
+  // Reveal the existing text in reading order. Keeping the full lines in
+  // the layout prevents the equations and the rest of the page from moving.
+  const calculation = $('#calculation');
+  const columns = all('#calculation .math > div');
+  const note = $('#calculation .note');
+  let inkFrame, inkObserver;
+  const originalNodes = new Map();
+  function restoreText() {
+    for (const [wrapper,node] of originalNodes) wrapper.replaceWith(node);
+    originalNodes.clear();
+  }
+  function stopWriting() {
+    cancelAnimationFrame(inkFrame);
+    inkObserver?.disconnect();
+    restoreText();
+    for (const part of [...columns,note]) part.classList.remove('waiting-ink');
+  }
+  function writeColumn(index) {
+    const column = columns[index];
+    if (!column) return stopWriting();
+    // A phone may only have room for one step. Wait until it is in view.
+    inkObserver = new IntersectionObserver(([entry]) => {
+      if (entry.target !== column || !column.classList.contains('waiting-ink')) return;
+      if (!entry.isIntersecting && entry.boundingClientRect.bottom > 0) return;
+      inkObserver.disconnect();
+      column.classList.remove('waiting-ink');
+      if (!entry.isIntersecting) return writeColumn(index+1);
+      const glyphs = [];
+      const walker = document.createTreeWalker(column,NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) if (walker.currentNode.data.trim()) nodes.push(walker.currentNode);
+      let delay = 0;
+      for (const node of nodes) {
+        const wrapper = document.createElement('span');
+        originalNodes.set(wrapper,node);
+        const heading = node.parentElement.matches('h3');
+        if (node.previousSibling?.nodeName === 'BR') delay += 62;
+        for (const char of node.data) {
+          if (!char.trim()) { wrapper.append(char); delay += 5; continue; }
+          const letter = document.createElement('span');
+          letter.className = 'ink unwritten';
+          letter.textContent = char;
+          wrapper.append(letter);
+          glyphs.push({letter,delay});
+          delay += heading ? 32 : /[0-9]/.test(char) ? 13 : 17;
+        }
+        if (heading || node.data.endsWith('다.')) delay += 85;
+        node.replaceWith(wrapper);
+      }
+      let next = 0, cursor;
+      const start = performance.now();
+      function draw(now) {
+        const elapsed = now-start;
+        if (next < glyphs.length && glyphs[next].delay <= elapsed) {
+          cursor?.classList.remove('pen');
+          while (next < glyphs.length && glyphs[next].delay <= elapsed) {
+            cursor = glyphs[next++].letter;
+            cursor.classList.remove('unwritten');
+          }
+          cursor.classList.add('pen');
+        }
+        if (elapsed < delay+110) inkFrame = requestAnimationFrame(draw);
+        else { restoreText(); writeColumn(index+1); }
+      }
+      inkFrame = requestAnimationFrame(draw);
+    });
+    inkObserver.observe(column);
+  }
+  const calcBody = calculation.querySelector('.inside');
+  calcBody.addEventListener('focusin',stopWriting);
+  calcBody.addEventListener('pointerdown',stopWriting);
+  calculation.addEventListener('toggle',() => { if (!calculation.open) stopWriting(); });
+  motion.addEventListener('change',stopWriting);
+  addEventListener('beforeprint',stopWriting);
+
   // Keep the native summary controls. When reversed mid-animation, start
   // from the currently displayed height instead of snapping to either end.
   all('details').forEach(panel => {
@@ -412,6 +487,7 @@
       slide = fade = null;
       delete panel.dataset.fold;
       body.inert = false;
+      if (panel === calculation && panel.open && columns[0].classList.contains('waiting-ink')) writeColumn(0);
       queueUpdate();
       scheduleCounts();
     }
@@ -423,6 +499,9 @@
       const alpha = panel.open ? getComputedStyle(body).opacity : 0;
       slide?.cancel();
       fade?.cancel();
+      if (panel === calculation && opening && !panel.open && 'IntersectionObserver' in window) {
+        for (const part of [...columns,note]) part.classList.add('waiting-ink');
+      }
       panel.dataset.fold = opening ? 'opening' : 'closing';
       panel.open = true;
       body.inert = !opening;

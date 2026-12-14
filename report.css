@@ -191,6 +191,16 @@ summary:focus-visible,.switches button:focus-visible{
 .math p{font-size:16px}
 .formula{margin-top:18px;font-variant-numeric:tabular-nums;font-size:clamp(16px,1.35vw,21px);line-height:1.65;font-weight:540;letter-spacing:-.023em}
 .math .variables{margin-top:10px;font-size:15px;letter-spacing:0}
+@media screen and (prefers-reduced-motion:no-preference){
+  #calculation .waiting-ink{opacity:0;pointer-events:none}
+  #calculation .note{transition:opacity .26s ease}
+  .ink{position:relative;transition:color .08s linear}
+  .ink.unwritten{color:transparent}
+  .ink.pen::after{
+    content:"";position:absolute;pointer-events:none;background:var(--ink);width:1.5px;
+    border-radius:2px;height:1em;left:100%;top:50%;transform:translateY(-50%);opacity:.72
+  }
+}
 .note,.source{font-size:14px}
 .note{margin-top:26px}
 .note a,.source{color:var(--accent);font-weight:540}
