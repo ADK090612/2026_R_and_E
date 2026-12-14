@@ -91,7 +91,7 @@
         canvas.width=canvas.height=0;mapsBuilt++;const result={normal,caustic,rim};opticalImages.set(key,result);if(opticalImages.size>16)opticalImages.delete(opticalImages.keys().next().value);return result;
     }
 
-    const controls = [...document.querySelectorAll('.glass, .mode, .download, .switches button')];
+    const controls = [...document.querySelectorAll('.glass, .mode, .download')];
     const emit = (el, name, value) => el.style.setProperty('--lg-' + name, value);
     const states = new WeakMap();
     // Share shape textures, never the animated optical index. Only the button's
