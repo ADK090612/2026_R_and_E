@@ -5,11 +5,15 @@
   const nav = all('nav a');
   const sections = nav.map(link => $(link.hash));
   const header = $('header');
+  const correction = $('.conclusion details');
+  const correctionBody = correction.querySelector('.inside');
   let updateQueued = false, currentSection = -1;
   function updateLocation() {
     updateQueued = false;
     const threshold = header.offsetHeight + Math.min(150, innerHeight * .21);
-    const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 3;
+    // Expanding the final note should not return the indicator to Results.
+    const extra = correction.open ? correctionBody.offsetHeight : 0;
+    const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - extra - 3;
     let index = 0;
     sections.forEach((section,i) => {
       if (section.getBoundingClientRect().top <= threshold) index = i;
@@ -478,7 +482,11 @@
     }
 
     container.addEventListener('focusin',stopWriting);
-    container.addEventListener('pointerdown',stopWriting);
+    // Swiping across the copy must not skip its animation on a phone.
+    container.addEventListener('pointerdown',event => {
+      if (event.pointerType !== 'touch') stopWriting();
+    });
+    container.addEventListener('click',stopWriting);
     motion.addEventListener('change',stopWriting);
     addEventListener('beforeprint',stopWriting);
     return {
@@ -513,6 +521,10 @@
     ...steps.map((li,i) => passage(li,li.querySelector('p'),i)),
     ...all('.conclusion > div > p').map(p => passage($('.conclusion'),p))
   ];
+  // Only arm the extra paragraphs when their disclosure opens. Each has its
+  // own viewport check, including when the last paragraph is below the fold.
+  const notes = all('.conclusion .inside p').map(p => passage(correction,p));
+  const readingOrder = [...passages,...notes];
   const watchedAnimations = new WeakSet();
   let navigationTimer;
   // Skip paragraphs that only flash past during smooth anchor navigation.
@@ -540,17 +552,18 @@
       const rect = calculation.getBoundingClientRect();
       if (rect.bottom <= top || rect.top >= innerHeight) equations.finish();
     }
-    for (const {region,paragraph,step,writer} of passages) {
+    for (const {region,paragraph,step,writer} of readingOrder) {
       // Only play once per visit. Jumping past a section via a navigation
       // link must not consume its first appearance.
       if (!writer.pending && !writer.active) continue;
+      if (region === correction && (!correction.open || correction.dataset.fold)) continue;
       const rect = paragraph.getBoundingClientRect();
       const pinned = layout.matches && step >= 0;
       if (rect.top >= innerHeight || rect.bottom <= top || (pinned && step !== currentStep)) {
         if (writer.active) writer.finish();
         continue;
       }
-      if (navigationTimer || activeWriter || !writer.pending || calculation.dataset.fold) continue;
+      if (navigationTimer || activeWriter || !writer.pending || calculation.dataset.fold || correction.dataset.fold) continue;
       if (Math.min(innerHeight,rect.bottom) - Math.max(top,rect.top) < Math.min(70,rect.height*.35)) continue;
       const surfaces = pinned ? [region,stage] : [region];
       if (surfaces.some(el => el.matches('.awaiting') || el.querySelector('h1.awaiting,h2.awaiting,h3.awaiting'))) continue;
@@ -607,6 +620,13 @@
       fade?.cancel();
       if (panel === calculation && opening && !panel.open) equations.prepare();
       if (panel === calculation && opening && !equations.active) activeWriter?.();
+      if (panel === correction) {
+        if (opening) activeWriter?.();
+        for (const {writer} of notes) {
+          if (opening) writer.prepare();
+          else writer.finish();
+        }
+      }
       panel.dataset.fold = opening ? 'opening' : 'closing';
       panel.open = true;
       body.inert = !opening;
