@@ -76,7 +76,8 @@ h1{font-size:clamp(46px,5.02vw,77px);line-height:1.135;letter-spacing:-.054em;fo
 .metrics>div:last-child dd{color:var(--accent)}
 .hero-media{width:100%;aspect-ratio:1.39;position:relative;overflow:hidden;border-radius:24px;background:#d6d6d7;--inset:clamp(16px,1.55vw,24px)}
 .photo-open,.thumb{cursor:zoom-in;display:block;width:100%}
-.photo-open{position:absolute;inset:0;height:100%;touch-action:pan-y pinch-zoom}
+.photo-open{position:absolute;inset:0;height:100%;isolation:isolate;overflow:hidden;touch-action:pan-y pinch-zoom}
+.photo-open .outgoing{position:absolute;inset:0;pointer-events:none}
 .photo-open img,.thumb img{width:100%;height:100%;object-fit:cover;object-position:50% var(--y,50%)}
 .photo-open:focus-visible{outline-offset:-5px;border-radius:inherit}
 .media-tools{position:absolute;left:var(--inset);right:var(--inset);bottom:var(--inset);justify-content:space-between;pointer-events:none}
@@ -107,6 +108,9 @@ h1{font-size:clamp(46px,5.02vw,77px);line-height:1.135;letter-spacing:-.054em;fo
 .play span{font-weight:510;font-size:14px;opacity:.78;letter-spacing:0}
 .play svg{width:17px;height:17px}
 .expand,.dismiss{width:var(--size);justify-content:center;position:absolute;right:var(--inset);top:var(--inset)}
+.rotation{position:absolute;z-index:1;top:var(--inset);right:calc(var(--inset) + var(--size) + 8px);width:var(--size);display:grid;place-items:center}
+.rotation svg{width:17px;height:17px}
+.rotation:not(.paused) use,.rotation.paused .pause-mark{display:none}
 .expand svg{width:21px;height:21px;stroke-width:2}
 .pager{justify-content:space-between}
 .pager button{justify-content:center;border-radius:50%;height:var(--size);width:var(--size)}
@@ -194,7 +198,9 @@ summary:focus-visible,.switches button:focus-visible{
   .intro .metrics{transition:opacity .22s ease}
   .intro:has(> p.waiting-ink,> p .ink) .metrics{opacity:0;transition:none}
   #calculation .note{transition:opacity .26s ease}
-  .conclusion .inside:has(.waiting-ink,.ink) .source:not(:focus-visible){opacity:0;pointer-events:none}
+  .note a,.source{transition:opacity 1.2s cubic-bezier(.42,0,.35,1)}
+  .inside a.waiting-source:not(:focus-visible){opacity:0;pointer-events:none;transition:none}
+  .inside a:focus-visible{transition:none}
   .ink{transition:color .08s ease-out -.018s}
   .ink.unwritten{color:transparent}
   /* Paint the cursor without introducing a new box at every line break. */
@@ -473,7 +479,7 @@ dialog::backdrop{background:rgb(10 12 16/.93);backdrop-filter:blur(18px);-webkit
   .reveal.awaiting:not(:focus-within){translate:none;transform:translateY(21px)}
   :is(.thumb,.hero-media).reveal.awaiting:not(:focus-within){transform:translateY(32px) scale(.972)}
   .comparison tr.reveal.awaiting{transform:translateY(12px)}
-  .reveal:focus-within{transition:none}
+  .reveal:has(:focus-visible){transition:none}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
   .mode:before,.download:before{display:none}

@@ -50,15 +50,90 @@
   ];
   const viewer = $('#viewer'), video = $('video'), detailImage = $('#detail-image');
   const cover = $('.hero-media'), detailTitle = $('#viewer-title'), mainImage = $('#main-image');
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+  const rotation = $('.rotation');
   let coverIndex = 0, detailIndex = 0;
   const wrap = i => (i + pictures.length) % pictures.length;
+
+  // The zoom is also the slideshow clock. It can pause without an interval,
+  // and the outgoing layer is kept only until the new photo has faded in.
+  let zoom, outgoing, coverVisible = false, paused = false;
+  function syncPlayback() {
+    const enabled = motion.matches && !!mainImage.animate && 'IntersectionObserver' in window;
+    rotation.hidden = !enabled;
+    cover.querySelector('figcaption').setAttribute('aria-live',enabled && !paused ? 'off' : 'polite');
+    if (!enabled) {
+      zoom?.cancel();
+      zoom = null;
+      outgoing?.remove();
+      outgoing = null;
+      return;
+    }
+    if (paused || !coverVisible || document.hidden || viewer.open) {
+      if (zoom?.playState === 'running') zoom.pause();
+      return;
+    }
+    if (!mainImage.complete || !mainImage.naturalWidth) return;
+    if (zoom) {
+      if (zoom.playState === 'paused') zoom.play();
+      else if (zoom.playState === 'finished') step(1);
+      return;
+    }
+    zoom = mainImage.animate([{transform:'scale(1)'},{transform:'scale(1.075)'}],
+      {duration:5000,easing:'linear',fill:'forwards'});
+    // Use the instant the photo is ready even if the last frame ran long.
+    zoom.startTime = performance.now();
+    zoom.onfinish = event => { if (zoom === event.target) syncPlayback(); };
+  }
+  function changeCover(index) {
+    outgoing?.remove();
+    outgoing = null;
+    if (motion.matches && mainImage.animate && mainImage.complete && mainImage.naturalWidth) {
+      outgoing = mainImage.cloneNode();
+      outgoing.removeAttribute('id');
+      outgoing.setAttribute('aria-hidden','true');
+      outgoing.className = 'outgoing';
+      outgoing.style.transform = getComputedStyle(mainImage).transform;
+      mainImage.after(outgoing);
+    }
+    zoom?.cancel();
+    zoom = null;
+    paintImage(mainImage,index,cover);
+  }
+  mainImage.addEventListener('load',() => {
+    if (outgoing) {
+      const previous = outgoing;
+      const fade = previous.animate([{opacity:1},{opacity:0}],{duration:580,easing:'ease-in-out',fill:'forwards'});
+      fade.onfinish = () => {
+        previous.remove();
+        if (previous === outgoing) outgoing = null;
+      };
+    }
+    syncPlayback();
+  });
+  if ('IntersectionObserver' in window) {
+    const visibility = new IntersectionObserver(([entry]) => {
+      coverVisible = entry.isIntersecting && entry.intersectionRatio >= .12;
+      syncPlayback();
+    },{rootMargin:'-54px 0px 0px',threshold:.12});
+    visibility.observe(cover);
+  }
+  rotation.addEventListener('click',() => {
+    paused = !paused;
+    rotation.classList.toggle('paused',paused);
+    rotation.setAttribute('aria-label',paused ? '사진 자동 넘김 재개' : '사진 자동 넘김 일시 정지');
+    syncPlayback();
+  });
+  document.addEventListener('visibilitychange',syncPlayback);
+  motion.addEventListener('change',syncPlayback);
+  viewer.addEventListener('close',syncPlayback);
   function paintImage(img, index, scope) {
     const [name, caption, position] = pictures[index];
     const src = 'assets/' + name + '.webp';
     img.classList.remove('new-image');
     img.alt = caption;
     img.style.setProperty('--y',position+'%');
-    img.onload = () => img.classList.add('new-image');
+    if (scope === viewer) img.onload = () => img.classList.add('new-image');
     img.src = src;
     scope.querySelector('.count b').textContent = String(index+1).padStart(2,'0');
     if (scope === viewer) detailTitle.textContent = caption;
@@ -79,6 +154,7 @@
       paintImage(detailImage, detailIndex, viewer);
     }
     viewer.showModal();
+    syncPlayback();
     if (film) {
       video.currentTime = 0;
       video.play().catch(() => { /* The native play control remains available. */ });
@@ -91,7 +167,7 @@
       paintImage(detailImage, detailIndex, viewer);
     } else {
       coverIndex = wrap(coverIndex+amount);
-      paintImage(mainImage, coverIndex, cover);
+      changeCover(coverIndex);
     }
   }
   all('[data-step]').forEach(button => button.addEventListener('click', () => step(+button.dataset.step)));
@@ -132,7 +208,6 @@
   const stage = $('.stage'), stagePhoto = $('.stage-photo');
   const steps = all('.steps li'), ticks = all('.ticks span');
   const layout = matchMedia('(min-width: 850px) and (min-height: 590px) and (prefers-reduced-motion: no-preference)');
-  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
   const frames = steps.map((item,i) => {
     const image = item.querySelector('img').cloneNode();
     image.alt = '';
@@ -525,6 +600,10 @@
   // own viewport check, including when the last paragraph is below the fold.
   const notes = all('.conclusion .inside p').map(p => passage(correction,p));
   const readingOrder = [...passages,...notes];
+  const citations = new Map([[calculation,$('#calculation .note a')],[correction,$('.conclusion .source')]]);
+  motion.addEventListener('change',() => {
+    for (const link of citations.values()) link.classList.remove('waiting-source');
+  });
   const watchedAnimations = new WeakSet();
   let navigationTimer;
   // Skip paragraphs that only flash past during smooth anchor navigation.
@@ -548,6 +627,15 @@
     scheduleCounts();
     if (!motion.matches || !inView || document.hidden) return;
     const top = header.offsetHeight;
+    // A short screen may end before the citation. Start fading only after
+    // both the last paragraph and the link itself have come into view.
+    for (const [panel,link] of citations) {
+      if (!link.classList.contains('waiting-source') || !panel.open || panel.dataset.fold) continue;
+      const rect = link.getBoundingClientRect();
+      if (rect.top >= innerHeight - 8 || rect.bottom <= top + 8) continue;
+      if (panel.querySelector('.ink') || [...panel.querySelectorAll('.waiting-ink')].some(el => el.getBoundingClientRect().bottom > top)) continue;
+      link.classList.remove('waiting-source');
+    }
     if (equations.active) {
       const rect = calculation.getBoundingClientRect();
       if (rect.bottom <= top || rect.top >= innerHeight) equations.finish();
@@ -618,6 +706,7 @@
       const alpha = panel.open ? getComputedStyle(body).opacity : 0;
       slide?.cancel();
       fade?.cancel();
+      if (opening && inView) citations.get(panel)?.classList.add('waiting-source');
       if (panel === calculation && opening && !panel.open) equations.prepare();
       if (panel === calculation && opening && !equations.active) activeWriter?.();
       if (panel === correction) {
